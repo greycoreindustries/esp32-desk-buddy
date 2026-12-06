@@ -1,0 +1,124 @@
+{
+ "back_plate": {
+  "watertight": true,
+  "winding": true,
+  "volume_cm3": 21.1,
+  "size": [
+   100.6,
+   76.3,
+   20.7
+  ],
+  "overhang_mm2": 244.5,
+  "overhang_z": [
+   0.6,
+   1.4
+  ],
+  "faces": 3942
+ },
+ "body": {
+  "watertight": true,
+  "winding": true,
+  "volume_cm3": 60.5,
+  "size": [
+   100.6,
+   70.0,
+   69.0
+  ],
+  "overhang_mm2": 437.6,
+  "overhang_z": [
+   10.0,
+   58.7
+  ],
+  "faces": 6294
+ },
+ "button_cap": {
+  "watertight": true,
+  "winding": true,
+  "volume_cm3": 0.2,
+  "size": [
+   12.6,
+   12.6,
+   2.0
+  ],
+  "overhang_mm2": 13.6,
+  "overhang_z": [
+   0.3,
+   0.3
+  ],
+  "faces": 1020
+ },
+ "button_plunger": {
+  "watertight": true,
+  "winding": true,
+  "volume_cm3": 0.2,
+  "size": [
+   11.2,
+   11.2,
+   6.0
+  ],
+  "overhang_mm2": 0.0,
+  "overhang_z": null,
+  "faces": 316
+ },
+ "deck_tray": {
+  "watertight": true,
+  "winding": true,
+  "volume_cm3": 4.6,
+  "size": [
+   43.4,
+   47.1,
+   5.7
+  ],
+  "overhang_mm2": 5.5,
+  "overhang_z": [
+   3.2,
+   3.2
+  ],
+  "faces": 1048
+ },
+ "display_ring": {
+  "watertight": true,
+  "winding": true,
+  "volume_cm3": 1.5,
+  "size": [
+   43.5,
+   45.9,
+   2.5
+  ],
+  "overhang_mm2": 0.0,
+  "overhang_z": null,
+  "faces": 1172
+ },
+ "front_bezel": {
+  "watertight": true,
+  "winding": true,
+  "volume_cm3": 30.4,
+  "size": [
+   100.6,
+   70.0,
+   5.7
+  ],
+  "overhang_mm2": 150.7,
+  "overhang_z": [
+   0.4,
+   1.3
+  ],
+  "faces": 2908
+ },
+ "stand": {
+  "watertight": true,
+  "winding": true,
+  "volume_cm3": 89.2,
+  "size": [
+   100.6,
+   72.3,
+   20.1
+  ],
+  "overhang_mm2": 205.0,
+  "overhang_z": [
+   0.3,
+   12.6
+  ],
+  "faces": 1540
+ }
+}

@@ -1,0 +1,20 @@
+# Secrets — never commit real keys
+include/secrets.h
+arduino/DeskBuddy/secrets.h
+
+# Build artifacts
+.pio/
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+*.o
+*.elf
+*.bin
+!data/cert/x509_crt_bundle.bin
+*.map
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*~
