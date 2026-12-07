@@ -25,7 +25,7 @@ Toggles: wordmark_on, wordmark_text, grille_style ("hex"|"louver"), speaker_rect
 |---|---|---|---|---|
 | body | shell, speaker pods, grilles, mic/button sleeves, screw bosses, tray ledges, ESP32 rails | front rim flat on the bed, opening up (rear slope on top) | 100.6 x 70 x 69 | none needed. Mild 48-50 deg underside at 2 rear screw bosses; two small bridges (switch pocket 12.6 mm, mic pocket 14.6 mm) and 2 mm hex tops. If the pockets sag, paint supports on those two only |
 | front_bezel | face plate: window, display pocket + header-tab slot, 4 countersunk screws, accent ring | front face down | 100.6 x 70 x 5.7 | none |
-| display_ring | 3-ear retaining ring with a 0.5 mm spigot that preloads the display | flat | 43.5 x 45.9 x 2.5 | none |
+| display_ring | 3-ear retaining ring with a 0.5 mm spigot that preloads the display | flat | 43.5 x 44.1 x 2.5 | none |
 | back_plate | service plate: USB cut-out, wordmark, speaker pressure posts, tray pads, 4 counterbored screws | outside face down (posts lean 23 deg, fine) | 100.6 x 76.3 x 20.7 | none |
 | deck_tray | carries the MAX98357A amp, slides into ledges from the rear | flat | 43.4 x 47.1 x 5.7 | none |
 | button_plunger | flange + shaft, goes in from below | flange down | 11.2 x 11.2 x 6 | none |
@@ -54,6 +54,7 @@ ring on -> wire everything -> bezel on body (4 screws) -> back plate. USB cable 
 
 ## Measure these before printing (defaults are guesses from typical modules)
 1. Display: PCB diameter (38.5 or ~39), glass active diameter (32.4), module thickness (4.0), header tab width/length, which edge the tab is on (design puts it at the bottom).
+   v2 fitment (printed pocket was tight): `disp_pocket_extra_r` = 1.0, `disp_tab_extra_side` = 3.0, `disp_tab_extra_len` = 2.0 enlarge only the bezel pocket and the ring's tab notch. Window, accent groove, and ring OD are unchanged. Reprint `front_bezel` and `display_ring` only; see CHANGES.txt.
 2. ESP32: real length/width, total height with pins and dupont plugs (13), where the USB port sits vertically (`usb_dz`), which way the pins face, and your cable's plug size including strain relief (12 x 7).
 3. INMP441: board size (14 x 14 or 14 x 13) and exactly where the sound port is (`mic_dx/mic_dy`). Port side must face up against the gasket.
 4. MAX98357A: board size, mounting-hole spacing (`amp_hole_dx/dy` = 15 x 15 is a guess; set `amp_holes=false` to use corner locators only), terminal block overhang.

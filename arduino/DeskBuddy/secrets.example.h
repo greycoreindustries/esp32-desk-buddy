@@ -21,7 +21,7 @@
 // bots' reply routines (they post with a Title header equal to the bot id).
 // Treat the topic name like a password: anyone who knows it can read it.
 #define NTFY_SERVER  "https://ntfy.sh"
-#define NTFY_TOPIC   "PASTE_NTFY_TOPIC_HERE"
+#define NTFY_TOPIC   "greycore-desk-CHANGE-ME"
 
 // ---- Speech-to-text (any OpenAI-compatible /v1/audio/transcriptions) -
 // Option A: Groq (fast, generous free tier)

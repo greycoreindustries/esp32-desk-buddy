@@ -18,3 +18,7 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *~
+
+# Local tool caches
+housing/.venv/
+tools/__pycache__/

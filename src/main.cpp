@@ -10,6 +10,7 @@
 #include "config.h"
 #include "display.h"
 #include "face.h"
+#include "anim.h"
 #include "audio.h"
 #include "net.h"
 
@@ -36,6 +37,9 @@ static String pendingReply; static int pendingBot = -2;   // reply that arrived 
 static float aWiden = 0, aListen = 0, aThink = 0, aCompact = 0, aSleep = 0, aText = 0;
 static float lookX = 0, lookY = 0, lookTX = 0, lookTY = 0;
 static uint32_t nextBlink = 2000, nextGlance = 3000, blinkStart = 0;
+static Anim anim;                       // idle behaviours + thinking dots (anim.h)
+static int prevTop = 0, prevBot = 239;  // rows drawn last frame (see render())
+static uint32_t frameMsSum = 0, frameCount = 0, pushedBands = 0, statsAt = 0;
 
 static void setState(AppState s) { state = s; stateSince = millis(); }
 static float approach(float cur, float target, float rate, float dt) { return cur + (target - cur) * fminf(1.0f, rate * dt); }
@@ -97,6 +101,7 @@ static float maxScroll() {
 
 static void showReply(const char* text) {
   wrapText(asciiOnly(text), replyLines);
+  anim.onReply();   // cyan notification dot + happy ^ ^ eyes, then the text
   talkStart = millis();
   float scrollMs = maxScroll() / 22.0f * 1000.0f;   // 22 px/s
   talkEnd = talkStart + 1500 + (uint32_t)scrollMs + REPLY_HOLD_MS;
@@ -176,9 +181,17 @@ static void buttonUpdate() {
 
 // ---------------- rendering ----------------
 static void render(FaceFrame& f) {
+  // Only bands that hold (or held) face pixels are redrawn and pushed: a small roaming
+  // ball or the thinking dots leave the other bands black, which saves SPI time.
+  int top, bot;
+  faceExtent(f, top, bot);
+  int lo = top < prevTop ? top : prevTop, hi = bot > prevBot ? bot : prevBot;
+  prevTop = top; prevBot = bot;
   for (int y = 0; y < 240; y += bandH) {
+    if (y + bandH <= lo || y > hi) continue;
     faceDraw(spr, y, f);
     spr.pushSprite(0, y);
+    pushedBands++;
   }
 }
 
@@ -236,6 +249,7 @@ void setup() {
   Serial.printf("[wifi] status %d (%s), ip %s\n", (int)WiFi.status(), wifiUp ? "connected" : "NOT connected", WiFi.localIP().toString().c_str());
   while (digitalRead(PIN_BUTTON) == LOW) delay(10);   // ignore the boot hold
 
+  anim.begin(esp_random());
   audioBegin();
   netBegin();
   bannerUntil = millis() + 1500;
@@ -283,7 +297,12 @@ void loop() {
   aThink   = approach(aThink,   state == ST_THINK, 6, dt);
   aCompact = approach(aCompact, state == ST_TALK, 5, dt);
   aSleep   = approach(aSleep,   sleepy && state != ST_TALK && state != ST_LISTEN, 3, dt);
-  aText    = approach(aText,    state == ST_TALK && aCompact > 0.6f, 6, dt);
+  aText    = approach(aText,    state == ST_TALK && aCompact > 0.6f && anim.textReady(), 6, dt);
+
+  // behaviours only while idle on the settled Grok face with nothing else on screen
+  bool calm = state == ST_IDLE && curStyle() < 0.01f && aSleep < 0.05f && wifiUp && now >= bannerUntil && replyLines.empty();
+  anim.update(dt, calm, state == ST_THINK && curStyle() < 0.5f, state == ST_IDLE && aSleep < 0.05f,
+              !(state == ST_IDLE && aSleep < 0.05f));   // full-size ball for everything but plain idle
 
   // glance + blink
   if (now > nextGlance) {
@@ -292,10 +311,14 @@ void loop() {
     nextGlance = now + 1500 + random(3500);
   }
   float tx = lookTX, ty = lookTY;
-  if (state == ST_THINK) { tx = 0.55f; ty = -0.7f; }
+  if (state == ST_THINK) { tx = 0; ty = 0; }          // head pitch (anim.h) does the look-up
+  if (state == ST_IDLE && anim.pose.gaze) { tx = anim.pose.gx; ty = anim.pose.gy; }
   if (state == ST_LISTEN || state == ST_TALK) { tx = 0; ty = state == ST_LISTEN ? -0.15f : 0; }
   lookX = approach(lookX, tx, 9, dt); lookY = approach(lookY, ty, 9, dt);
-  if (now > nextBlink) { blinkStart = now; nextBlink = now + 2500 + random(3000); }
+  if (now > nextBlink) {
+    blinkStart = now;
+    nextBlink = random(100) < 22 ? now + 280 : now + 2500 + random(3000);   // sometimes a double blink
+  }
   float open = 1;
   uint32_t bt = now - blinkStart; if (bt < 160) open = fabsf(bt - 80) / 80.0f;
   float mt = morphT(); if (mt < 1) open *= 1 - 0.9f * sinf(mt * PI);
@@ -320,5 +343,13 @@ void loop() {
     float sc = (now - talkStart - 1500) / 1000.0f * 22.0f;
     f.scrollY = now < talkStart + 1500 ? 0 : fminf(sc, maxScroll());
   }
+  f.pose = anim.pose;
+  uint32_t t0 = millis();
   render(f);
+  frameMsSum += millis() - t0; frameCount++;
+  if (now - statsAt > 30000) {   // cheap Serial heartbeat so frame cost can be checked on the real board
+    statsAt = now;
+    if (frameCount) Serial.printf("[gfx] %u frames, avg render %.1f ms, bands pushed/frame %.1f of %d\n", (unsigned)frameCount, (float)frameMsSum / frameCount, (float)pushedBands / frameCount, (240 + bandH - 1) / bandH);
+    frameMsSum = frameCount = pushedBands = 0;
+  }
 }

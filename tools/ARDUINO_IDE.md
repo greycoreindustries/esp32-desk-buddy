@@ -39,16 +39,15 @@ Set these before you compile or upload. **Partition Scheme** is required — the
 | Flash Size | **4MB (32Mb)** (or match your module) |
 | Partition Scheme | **Huge APP (3MB No OTA/1MB SPIFFS)** |
 | Core Debug Level | **Error** |
-| PSRAM | **Disabled** on a WROOM-32; **Enabled** on a WROVER (uses a larger stream ring so the start of a long question is less likely to be dropped) |
+| PSRAM | **Disabled** on a WROOM-32; **Enabled** on a WROVER (gives the full 8 s of recording) |
 
 Leave the other Tools items at their defaults (Arduino / Events on Core 1, Erase All Flash Disabled).
 
 ## 4. Add `secrets.h`
 
 1. Copy `secrets.example.h` to `secrets.h` **in this same folder**.
-2. Paste each bot's webhook URL and sender key from its routine panel in the Grok Bot app.
-3. Choose a long, hard-to-guess `NTFY_TOPIC` and use the same topic in both bots' reply routines. Treat it like a password.
-4. Add a speech-to-text key (a free one from [Groq](https://console.groq.com/keys) is the default; OpenAI works too).
+2. Paste each bot's sender key from its routine panel in the Grok Bot app.
+3. Add a speech-to-text key (a free one from [Groq](https://console.groq.com/keys) is the default; OpenAI works too).
 
 `secrets.h` is git-ignored. Never commit it or share it. The sketch will still compile without it, using placeholder keys, but webhooks and speech-to-text will not work until you fill it in.
 

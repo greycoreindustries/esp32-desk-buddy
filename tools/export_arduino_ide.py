@@ -30,6 +30,7 @@ COPY_NAMES = [
     "audio.h",
     "audio.cpp",
     "stream_util.h",
+    "anim.h",
     "face.h",
     "face.cpp",
     "net.h",

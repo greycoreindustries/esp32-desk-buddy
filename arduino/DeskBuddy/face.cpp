@@ -1,3 +1,10 @@
+// Procedural face renderer (Grok Bot ball + Greycore CRT).
+// Credit: the motion style it draws (squash & stretch, loading dots, comet trail,
+// notification dot) is inspired by Benji Taylor's animation work, see anim.h:
+//   https://github.com/benjitaylor
+//   https://x.com/benjitaylor/status/2093784094060736634
+//   https://benji.org
+// No code from him is used; this is our own implementation of the style.
 #include "face.h"
 #include <math.h>
 
@@ -127,13 +134,131 @@ static void fillCapsule(LGFX_Sprite& s, float cx, float cy, float length, float 
   s.endWrite();
 }
 
-// App-avatar eye layout, normalized to the ball radius. Left = inner/larger,
-// right = outer/thinner. Angle is ~35° off vertical (screen-space, y down).
-static const float EYE_RX[2]  = { 0.1017f,  0.5716f };
-static const float EYE_RY[2]  = { -0.3296f, -0.5494f };
-static const float EYE_LEN[2] = { 0.5510f,  0.5526f };
-static const float EYE_WID[2] = { 0.2585f,  0.1757f };
-static const float EYE_ANG    = 54.5f * DEG_TO_RAD;
+// Rotated anti-aliased ellipse (long axis a along `ang`, short axis b). Same
+// scanline + 2 edge pixel scheme as fillCircleAA; used for the squash & stretch.
+static void fillEllipseAA(LGFX_Sprite& s, float cx, float cy, float a, float b, float ang, uint32_t rgb) {
+  if (a <= 0.2f || b <= 0.2f) return;
+  const uint32_t solid = c565(s, rgb);
+  const int W = s.width(), H = s.height();
+  const float c = cosf(ang), sn = sinf(ang), ia = 1.0f / (a * a), ib = 1.0f / (b * b);
+  const float A = c * c * ia + sn * sn * ib;
+  const float Cc = sn * sn * ia + c * c * ib;
+  const float Bk = 2.0f * c * sn * (ia - ib);
+  const float hh = sqrtf(a * a * sn * sn + b * b * c * c);   // half height of the bbox
+  int y0 = (int)floorf(cy - hh - 1.0f), y1 = (int)ceilf(cy + hh + 1.0f);
+  if (y0 < 0) y0 = 0;
+  if (y1 > H - 1) y1 = H - 1;
+  s.startWrite();
+  for (int y = y0; y <= y1; y++) {
+    float dy = (y + 0.5f) - cy;
+    float B = dy * Bk;
+    float disc = B * B - 4.0f * A * (dy * dy * Cc - 1.0f);
+    if (disc <= 0.0f) {
+      if (hh + 0.6f > fabsf(dy)) {
+        float cov = clampf(hh + 0.5f - fabsf(dy), 0, 1);
+        int x = (int)floorf(cx);
+        if (cov > 0 && x >= 0 && x < W) s.fillRectAlpha(x, y, 1, 1, (uint8_t)(cov * 255), rgb);
+      }
+      continue;
+    }
+    float sd = sqrtf(disc), inv = 0.5f / A;
+    float xL = cx + (-B - sd) * inv, xR = cx + (-B + sd) * inv;
+    int iL = (int)ceilf(xL);
+    int iR = (int)floorf(xR) - 1;
+    if (iL < 0) iL = 0;
+    if (iR > W - 1) iR = W - 1;
+    if (iR >= iL) s.writeFastHLine(iL, y, iR - iL + 1, solid);
+    int pL = iL - 1;
+    if (pL >= 0 && pL < W) {
+      float cov = clampf((pL + 1.0f) - xL, 0, 1);
+      if (cov > 0) s.fillRectAlpha(pL, y, 1, 1, (uint8_t)(cov * 255), rgb);
+    }
+    int pR = iR + 1;
+    if (pR >= 0 && pR < W) {
+      float cov = clampf(xR - (float)pR, 0, 1);
+      if (cov > 0) s.fillRectAlpha(pR, y, 1, 1, (uint8_t)(cov * 255), rgb);
+    }
+  }
+  s.endWrite();
+}
+
+// Pill that can bend into an arc: bend = 0 is fillCapsule (len = tip to tip);
+// bend > 0 curves it into a ^ whose apex sits at (cx, cy) (chord angle `ang`),
+// |bend| = half the arc's angular span in radians, len = apex-arc length + wid.
+// Distance to the arc is tested with two cross products (wedge) instead of
+// atan2, so it costs about the same as the straight pill.
+static void fillBentCapsule(LGFX_Sprite& s, float cx, float cy, float len, float wid,
+                            float ang, float bend, uint32_t rgb) {
+  const float h = fabsf(bend), rad = wid * 0.5f, arcLen = len - wid;
+  if (h < 0.04f || arcLen < 0.5f) { fillCapsule(s, cx, cy, len, wid, ang, rgb); return; }
+  const float Ra = arcLen / (2.0f * h);
+  const float sg = bend > 0 ? 1.0f : -1.0f;
+  const float nx = -sinf(ang) * sg, ny = cosf(ang) * sg;          // apex -> arc centre
+  const float Cx = cx + nx * Ra, Cy = cy + ny * Ra;
+  const float ux = -nx, uy = -ny;                                  // centre -> apex
+  const float ch = cosf(h), sh = sinf(h);
+  const float pxu = ux * ch - uy * sh, pyu = ux * sh + uy * ch;    // end point + direction
+  const float mxu = ux * ch + uy * sh, myu = -ux * sh + uy * ch;   // end point - direction
+  // bbox from 5 samples along the arc
+  float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
+  for (int i = -2; i <= 2; i++) {
+    float a = h * i * 0.5f, ca = cosf(a), sa = sinf(a);
+    float qx = Cx + Ra * (ux * ca - uy * sa), qy = Cy + Ra * (ux * sa + uy * ca);
+    if (qx < minx) minx = qx;
+    if (qx > maxx) maxx = qx;
+    if (qy < miny) miny = qy;
+    if (qy > maxy) maxy = qy;
+  }
+  const float pad = rad + 1.5f;
+  const int W = s.width(), H = s.height();
+  int xa = (int)floorf(minx - pad), xb = (int)ceilf(maxx + pad);
+  int ya = (int)floorf(miny - pad), yb = (int)ceilf(maxy + pad);
+  if (xa < 0) xa = 0;
+  if (ya < 0) ya = 0;
+  if (xb > W - 1) xb = W - 1;
+  if (yb > H - 1) yb = H - 1;
+  if (xb < xa || yb < ya) return;
+  const float ex1 = Cx + Ra * pxu, ey1 = Cy + Ra * pyu, ex2 = Cx + Ra * mxu, ey2 = Cy + Ra * myu;
+  const float rin = Ra - rad - 1.0f, rout = Ra + rad + 1.0f, rin2 = rin > 0 ? rin * rin : -1.0f, rout2 = rout * rout;
+  const float tip2 = (rad + 1.0f) * (rad + 1.0f);
+  const uint32_t solid = c565(s, rgb);
+  s.startWrite();
+  for (int y = ya; y <= yb; y++) {
+    float py = y + 0.5f;
+    int runX = -1, runW = 0;
+    auto flush = [&]() {
+      if (runW > 0) { s.writeFastHLine(runX, y, runW, solid); runX = -1; runW = 0; }
+    };
+    for (int x = xa; x <= xb; x++) {
+      float px = x + 0.5f, qx = px - Cx, qy = py - Cy;
+      bool inWedge = (mxu * qy - myu * qx >= 0) && (qx * pyu - qy * pxu >= 0);
+      float d;
+      if (inWedge) {
+        float r2 = qx * qx + qy * qy;
+        if (r2 > rout2 || r2 < rin2) { flush(); continue; }
+        d = fabsf(sqrtf(r2) - Ra);
+      } else {
+        float d1 = (px - ex1) * (px - ex1) + (py - ey1) * (py - ey1);
+        float d2 = (px - ex2) * (px - ex2) + (py - ey2) * (py - ey2);
+        float m = d1 < d2 ? d1 : d2;
+        if (m > tip2) { flush(); continue; }
+        d = sqrtf(m);
+      }
+      float cov = clampf(rad + 0.5f - d, 0, 1);
+      if (cov >= 0.997f) {
+        if (runW && x == runX + runW) runW++;
+        else { flush(); runX = x; runW = 1; }
+      } else {
+        flush();
+        if (cov > 0.004f) s.fillRectAlpha(x, y, 1, 1, (uint8_t)(cov * 255), rgb);
+      }
+    }
+    flush();
+  }
+  s.endWrite();
+}
+
+// Eye centres: ANIM_EYE_RX / ANIM_EYE_RY in anim.h (facing pose, yaw = pitch = 0).
 static const float BALL_R     = 108.0f;
 
 void faceDraw(LGFX_Sprite& s, int yoff, const FaceFrame& f) {
@@ -149,60 +274,107 @@ void faceDraw(LGFX_Sprite& s, int yoff, const FaceFrame& f) {
 
   // ---- Grok Bot: solid blue ball + slanted capsule eyes (matches the app avatar)
   // Compact is ignored so the ball stays large and reply text sits on the blue.
+  // f.pose (anim.h) moves / scales / squashes the ball and reshapes the eyes;
+  // while thinking it is three loading dots, and during a comet run it is a dot
+  // with a fading trail.
   float ballR = 0;
+  const Pose& pz = f.pose;
   if (st < 0.99f) {
-    float breath = 2.4f * sinf(f.t * 1.55f);
-    float pulse  = f.listen * (3.0f + 7.0f * f.level);
-    ballR = BALL_R + breath + pulse;
+    const float breath = 2.4f * sinf(f.t * 1.55f) * pz.scale;
+    const float pulse  = f.listen * (3.0f + 7.0f * f.level);
+    ballR = BALL_R * pz.scale + breath + pulse;
+    const float bx = 120.0f + pz.ox, by = (float)cy + pz.oy;
     uint32_t ballC = colScale(colDesat(f.primary, 0.78f * f.sleep),
                               (1.0f - 0.42f * f.sleep) * (1.0f - st));
-    fillCircleAA(s, 120.0f, (float)cy, ballR, ballC);
-
-    // Soft rotating rim highlight while thinking (sits on the ball's edge)
-    if (f.think > 0.01f) {
-      float a0 = fmodf(f.t * 140.0f, 360.0f);
-      float rr0 = ballR - 3.5f, rr1 = ballR + 2.5f;
-      s.fillArc(120, cy, rr0, rr1, a0 - 40, a0,
-                c565(s, colScale(f.accent, 0.40f * f.think * (1.0f - st))));
-      s.fillArc(120, cy, rr0, rr1, a0, a0 + 95,
-                c565(s, colScale(f.accent, 0.95f * f.think * (1.0f - st))));
+    // comet trail: oldest first, blue / cyan / magenta accents fading out
+    for (int i = (int)pz.trailN - 1; i >= 0; i--) {
+      float u = pz.trailN > 1 ? (float)i / (pz.trailN - 1) : 0.0f;
+      uint32_t tc = u < 0.5f ? colLerp(0x39E6FF, 0x2B91FF, u * 2.0f) : colLerp(0x2B91FF, 0xD23CFF, (u - 0.5f) * 2.0f);
+      float a = pz.trail[i].a;
+      fillCircleAA(s, 120.0f + pz.trail[i].x, (float)cy + pz.trail[i].y, fmaxf(2.0f, ballR * (0.40f + 0.50f * a)),
+                   colScale(tc, (0.20f + 0.65f * a) * (1.0f - st)));
     }
-
-    // Listening halo just outside the ball (in addition to the radius pulse)
-    if (f.listen > 0.01f) {
-      float th = 2.5f + f.level * 7.0f + 1.2f * sinf(f.t * 6);
-      s.fillArc(120, cy, ballR + 1, ballR + 1 + th, 0, 360,
-                c565(s, colScale(f.accent, f.listen * (0.45f + 0.50f * f.level) * (1.0f - st))));
-    }
-
-    float open = clampf(f.eyeOpen * (1.0f - 0.88f * f.sleep), 0, 1);
-    float bounce = 0;
-    if (f.compact > 0.05f || f.textAlpha > 0.05f)
-      bounce = 2.4f * sinf(f.t * 10.0f) * fmaxf(f.compact, f.textAlpha);
-    // Eyes fade into the ball during a morph to the CRT face.
-    uint32_t eyeC = colLerp(0x000000, ballC, st);
-
-    for (int i = 0; i < 2; i++) {
-      float rx = EYE_RX[i] * ballR;
-      float ry = EYE_RY[i] * ballR;
-      if (f.think > 0.01f) {
-        // Tight swivel around the rest pose so both eyes stay well inside
-        // the ball and clear of the "Thinking..." label at the bottom.
-        float ang0 = atan2f(ry, rx);
-        float rad  = sqrtf(rx * rx + ry * ry) * (1.0f - 0.08f * f.think);
-        float a    = ang0 + f.think * 0.22f * sinf(f.t * 0.95f);  // ~±12.6°
-        rx = cosf(a) * rad;
-        ry = sinf(a) * rad;
+    if (pz.dotsOn && pz.dotMode == 1) {
+      // swirl-in: three equal dots on a spiral around the centre
+      for (int i = 0; i < 3; i++) {
+        float a = pz.swirlA + i * 2.0943951f;
+        fillCircleAA(s, bx + cosf(a) * pz.swirlR, by + sinf(a) * pz.swirlR, ANIM_DOT_RS + 1.5f, ballC);
       }
-      // Don't let a glance push the eyes outward while they are swiveling.
-      float lookK = 1.0f - f.think;
-      float ex = 120.0f + rx + f.lookX * 10.0f * lookK;
-      float ey = (float)cy + ry + f.lookY * 8.0f * lookK + bounce;
-      float len = EYE_LEN[i] * ballR * (1.0f + 0.08f * f.widen);
-      // Blink squashes the pill along its short axis (eyelids close on the slant).
-      float wid = EYE_WID[i] * ballR * (1.0f + 0.20f * f.widen);
-      wid = fmaxf(wid * open, 3.2f);
-      fillCapsule(s, ex, ey, len, wid, EYE_ANG, eyeC);
+    } else if (pz.dotsOn) {
+      // loading dots: centre bigger and brighter, outer dots dimmer; pulse left to right
+      for (int i = 0; i < 3; i++) {
+        float bump = animDotBump(pz.dotsT, i);
+        float r = (i == 1 ? ANIM_DOT_RC : ANIM_DOT_RS) + 3.0f * bump;
+        float bright = (i == 1 ? 0.78f : 0.45f) + (i == 1 ? 0.22f : 0.40f) * bump;
+        fillCircleAA(s, bx + (i - 1) * ANIM_DOT_GAP * pz.dotSpread, by - 5.0f * bump, r, colScale(ballC, bright));
+      }
+    } else {
+      const float sa = pz.stretchAng;
+      const float cs = cosf(sa), sn = sinf(sa);
+      if (fabsf(pz.stretch - 1.0f) < 0.004f) fillCircleAA(s, bx, by, ballR, ballC);
+      else fillEllipseAA(s, bx, by, ballR * pz.stretch, ballR / pz.stretch, sa, ballC);
+
+      // Subtle top-left highlight, drawn under the eyes, fixed in screen space
+      // (does not follow yaw/pitch) so the ball still reads as a sphere. Small
+      // and close to the ball colour so it cannot smudge the black cut-outs.
+      if (ballR > 18.0f) {
+        float hx = -0.40f * ballR, hy = -0.45f * ballR, hr = 0.16f * ballR;
+        if (fabsf(pz.stretch - 1.0f) >= 0.004f) {
+          float u = hx * cs + hy * sn, v = -hx * sn + hy * cs;
+          u *= pz.stretch; v /= pz.stretch;
+          hx = u * cs - v * sn; hy = u * sn + v * cs;
+        }
+        fillCircleAA(s, bx + hx, by + hy, hr, colLerp(ballC, 0xD8EEFF, 0.10f));
+      }
+
+      // Listening halo just outside the ball (in addition to the radius pulse)
+      if (f.listen > 0.01f) {
+        float th = 2.5f + f.level * 7.0f + 1.2f * sinf(f.t * 6);
+        s.fillArc((int)bx, (int)by, ballR + 1, ballR + 1 + th, 0, 360,
+                  c565(s, colScale(f.accent, f.listen * (0.45f + 0.50f * f.level) * (1.0f - st))));
+      }
+
+      float open = clampf(f.eyeOpen * (1.0f - 0.88f * f.sleep), 0, 1);
+      float bounce = 0;
+      if (f.compact > 0.05f || f.textAlpha > 0.05f)
+        bounce = 2.4f * sinf(f.t * 10.0f) * fmaxf(f.compact, f.textAlpha);
+      // Eyes fade into the ball during a morph to the CRT face.
+      uint32_t eyeC = colLerp(0x000000, ballC, st);
+      if (ballR > 14.0f) {
+        for (int i = 0; i < 2; i++) {
+          const EyePose& e = pz.eye[i];
+          // Small glance lives in the face's local frame, on top of the head turn.
+          float nx = ANIM_EYE_RX[i] + e.dx + f.lookX * 0.090f;
+          float ny = ANIM_EYE_RY[i] + e.dy + f.lookY * 0.074f + (ballR > 1.0f ? bounce / ballR : 0);
+          EyeProj pr = animProjectEye(nx, ny, pz.yaw, pz.pitch, e.ang);
+          if (!pr.vis) continue;
+          float ux = pr.x, uy = pr.y;
+          float ulen = e.len * pr.sLen * (1.0f + 0.08f * f.widen);
+          float uwid = e.wid * pr.sWid * (1.0f + 0.20f * f.widen);
+          animFitEyeInBall(ux, uy, ulen, uwid, pr.ang, ANIM_EYE_LIMIT);
+          float ex = ux * ballR, ey = uy * ballR;
+          float len = ulen * ballR;
+          // Blink squashes the pill along its short axis (eyelids close on the slant).
+          float wid = fmaxf(uwid * ballR * open, 3.2f);
+          float ang = pr.ang;
+          if (fabsf(pz.stretch - 1.0f) >= 0.004f) {      // carry the squash & stretch onto the eyes
+            float u = ex * cs + ey * sn, v = -ex * sn + ey * cs;
+            u *= pz.stretch; v /= pz.stretch;
+            ex = u * cs - v * sn; ey = u * sn + v * cs;
+            float dxa = cosf(ang), dya = sinf(ang);
+            float du = (dxa * cs + dya * sn) * pz.stretch, dv = (-dxa * sn + dya * cs) / pz.stretch;
+            float lf = sqrtf(du * du + dv * dv);
+            ang = atan2f(dv, du) + sa; len *= lf; wid /= lf;
+          }
+          fillBentCapsule(s, bx + ex, by + ey, len, wid, ang, e.bend, eyeC);
+        }
+      }
+    }
+    // reply notification: small cyan dot with a dark ring, top-right of the ball
+    if (pz.notif > 0.02f) {
+      float d = fmaxf(0.97f * ballR, 20.0f) * 0.7071f, nr = 11.0f * pz.notif;
+      fillCircleAA(s, bx + d, by - d, nr + 3.0f, 0x000000);
+      fillCircleAA(s, bx + d, by - d, nr, 0x00E5FF);
     }
   }
 
@@ -237,11 +409,11 @@ void faceDraw(LGFX_Sprite& s, int yoff, const FaceFrame& f) {
   const float ey  = lerpf(104, 102, st) + 6 * f.sleep;
   const float bw  = lerpf(40, 60, st), bh = lerpf(60, 30, st);
   const float w   = bw * (1 + 0.08f * f.widen);
-  const float h   = bh * (1 + 0.22f * f.widen);
+  const float h   = bh * (1 + 0.22f * f.widen) * (1.0f - 0.28f * fminf(1.0f, fabsf(pz.jolt)));
   const float r   = lerpf(18, 6, st);
   const float open = clampf(f.eyeOpen * (1 - 0.88f * f.sleep), 0, 1);
   const float hh  = fmaxf(h * open, 4);
-  const float lx  = f.lookX * 9, ly = f.lookY * 7;
+  const float lx  = f.lookX * 9 + pz.jolt * 4.0f, ly = f.lookY * 7;
 
   // CRT visor behind the eyes
   if (st > 0.01f) {
@@ -307,7 +479,7 @@ void faceDraw(LGFX_Sprite& s, int yoff, const FaceFrame& f) {
       }
     }
     // On the blue ball, icons need a dark ink so they don't disappear into the fill.
-    uint32_t ink = (st < 0.5f) ? colLerp(0x0A1628, f.primary, st) : colScale(f.primary, 0.75f);
+    uint32_t ink = (st < 0.5f) ? colLerp(colLerp(0xA9D2FF, 0x0A1628, clampf((pz.scale - 0.55f) / 0.25f, 0, 1)), f.primary, st) : colScale(f.primary, 0.75f);
     if (f.icon == ICON_WIFI) {
       uint32_t ic = c565(s, ink);
       for (int i = 1; i <= 3; i++) s.fillArc(120, 210 - yoff, 6 * i - 2, 6 * i + 1, 225, 315, ic);
@@ -325,7 +497,9 @@ void faceDraw(LGFX_Sprite& s, int yoff, const FaceFrame& f) {
 
   // 7) Banner (bot name) and toast
   // On the blue ball, dark ink; on the CRT face, the primary colour.
-  const uint32_t ink = colLerp(0x0A1628, f.primary, st);
+  // The ball is a dot while thinking, so labels go light there.
+  const float onBall = clampf((pz.scale - 0.55f) / 0.25f, 0, 1);
+  const uint32_t ink = colLerp(colLerp(0xA9D2FF, 0x0A1628, onBall), f.primary, st);
   if (f.banner && f.bannerAlpha > 0.01f && f.compact < 0.5f) {
     s.setFont(&fonts::FreeSansBold9pt7b);
     s.setTextDatum(textdatum_t::middle_center);
@@ -363,4 +537,30 @@ void faceDraw(LGFX_Sprite& s, int yoff, const FaceFrame& f) {
     }
     s.clearClipRect();
   }
+}
+
+// Rows the frame can touch (conservative). main.cpp skips bands outside the
+// union of this and the previous frame's range, so a small roaming ball or
+// the three thinking dots do not re-push the whole 240x240 every frame.
+void faceExtent(const FaceFrame& f, int& top, int& bot) {
+  top = 0; bot = 239;
+  if (f.style > 0.01f || f.listen > 0.01f || f.sleep > 0.01f || f.compact > 0.01f ||
+      f.icon != ICON_NONE || (f.lines && f.textAlpha > 0.01f)) return;
+  const Pose& p = f.pose;
+  float R = (BALL_R + 3.0f) * p.scale + 4.0f;
+  float m = p.stretch > 1.0f ? p.stretch : 1.0f / p.stretch;
+  float cyc = 120.0f + p.oy;
+  if (p.dotsOn) R = (p.dotMode == 1 ? p.swirlR + ANIM_DOT_RS + 8.0f : ANIM_DOT_RC + 3.0f + 8.0f);
+  else R *= m;
+  float lo = cyc - R, hi = cyc + R;
+  for (int i = 0; i < (int)p.trailN; i++) {            // comet trail
+    float y = 120.0f + p.trail[i].y;
+    if (y - 16.0f < lo) lo = y - 16.0f;
+    if (y + 16.0f > hi) hi = y + 16.0f;
+  }
+  if (p.notif > 0.02f) { lo -= 16.0f; hi += 4.0f; }
+  top = (int)floorf(lo); bot = (int)ceilf(hi);
+  if (f.banner || f.toast) { if (top > 196) top = 196; bot = 239; }
+  if (top < 0) top = 0;
+  if (bot > 239) bot = 239;
 }

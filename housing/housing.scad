@@ -53,6 +53,11 @@ disp_tab_len  = 5.0;   // how far the tab sticks out beyond the round edge. MEAS
 lip_t         = 1.4;   // bezel lip thickness in front of the glass
 win_extra     = 0.8;   // window is active area + this (visible-area margin)
 ring_t        = 2.0;   // thickness of the display retaining ring
+// v2 printed fitment: pocket was tight. These extras enlarge only the
+// pocket cuts (window, accent groove, and retaining-ring OD stay put).
+disp_pocket_extra_r    = 1.0;  // added to the circular pocket radius
+disp_tab_extra_side    = 3.0;  // added to each side of the header-tab pocket
+disp_tab_extra_len     = 2.0;  // added to the tab pocket at the bottom (away from the circle)
 
 /* [ESP32 DevKit (30-pin)] */
 esp_l = 55;   // length (USB end to antenna end) incl. pins. MEASURE
@@ -172,6 +177,10 @@ btn_zl    = zfl_top - fl_t - 0.3 - btn_sw_h - 0.2;     // pocket floor (top of t
 echo(str("OUTER W x H x Db = ", W, " x ", H, " x ", Db, "  (top depth ", Pout(H), ")"));
 echo(str("bezel thickness bt=", bt, "  display centre z=", zc, "  ESP32 y=", esp_y0, "..", esp_y1, "  USB centre z=", usb_cz,
          "  tray y=", yd0, "..", tray_y1(), "  mic/button y=", y_mb, "  speaker centre (y,z)=", spk_yc, ",", spk_zc));
+echo(str("display pocket d=", disp_pcb_d + 2*fit + 2*disp_pocket_extra_r,
+         " r=", (disp_pcb_d + 2*fit)/2 + disp_pocket_extra_r,
+         "  tab pocket w=", disp_tab_w + 2*fit + 2*disp_tab_extra_side,
+         "  tab below centre=", disp_pcb_d/2 + disp_tab_len + fit + disp_tab_extra_len));
 assert(esp_y0 > bt + 1.5, "Db too small: ESP32 would hit the display zone. Increase Db.");
 
 // ------------------------------------------------------------------
@@ -392,7 +401,9 @@ module body() {
 //                       FRONT BEZEL
 // ------------------------------------------------------------------
 module front_bezel() {
-  pocket_d = disp_pcb_d + 2*fit;
+  pocket_d = disp_pcb_d + 2*fit + 2*disp_pocket_extra_r;
+  tab_w    = disp_tab_w + 2*fit + 2*disp_tab_extra_side;
+  tab_off  = disp_pcb_d/2 + disp_tab_len + fit + disp_tab_extra_len;
   difference() {
     union() {
       intersection() { outer(); region_front(bt); }
@@ -404,8 +415,8 @@ module front_bezel() {
     }
     // module pocket (open to the back) + header-tab slot (towards the bottom)
     ycyl(0, zc, lip_t, bt+0.5, pocket_d, 72);
-    translate([-(disp_tab_w + 2*fit)/2, lip_t, zc - (disp_pcb_d/2 + disp_tab_len + fit)])
-      cube([disp_tab_w + 2*fit, bt - lip_t + 0.5, disp_pcb_d/2 + disp_tab_len + fit]);
+    translate([-tab_w/2, lip_t, zc - tab_off])
+      cube([tab_w, bt - lip_t + 0.5, tab_off]);
     // fine accent groove ring around the window
     translate([0, -0.01, zc]) rotate([-90,0,0]) difference() { cylinder(d=disp_pcb_d+8.4, h=0.55, $fn=96); translate([0,0,-1]) cylinder(d=disp_pcb_d+7.2, h=3, $fn=96); }
     // ring pilots
@@ -425,6 +436,8 @@ module front_bezel() {
 // local: z=0 rear face, z=ring_t front face, spigot above. Tab notch at -y.
 module display_ring_local() {
   sp_h = 0.5;
+  // tab notch: keep the original 0.5 mm side margin, and follow the v2 tab extras
+  tab_w_ring = disp_tab_w + 2*fit + 2*disp_tab_extra_side + 1;
   difference() {
     union() {
       cylinder(d=disp_pcb_d + 5, h=ring_t, $fn=96);
@@ -433,7 +446,7 @@ module display_ring_local() {
         translate([ring_r*cos(a), ring_r*sin(a), 0]) cylinder(d=boss_od, h=ring_t, $fn=28); }
     }
     translate([0,0,-1]) cylinder(d=disp_pcb_d - 6.5, h=ring_t + sp_h + 2, $fn=96);
-    translate([-(disp_tab_w + 2*fit)/2 - 0.5, -(disp_pcb_d/2 + disp_tab_len + 6), -1]) cube([disp_tab_w + 2*fit + 1, disp_tab_len + 6 + 7, ring_t+sp_h+2]);
+    translate([-tab_w_ring/2, -(disp_pcb_d/2 + disp_tab_len + disp_tab_extra_len + 6), -1]) cube([tab_w_ring, disp_tab_len + disp_tab_extra_len + 6 + 7, ring_t+sp_h+2]);
     for (a=ring_ang) translate([ring_r*cos(a), ring_r*sin(a), -1]) cylinder(d=clear_d, h=ring_t+2, $fn=20);
   }
 }

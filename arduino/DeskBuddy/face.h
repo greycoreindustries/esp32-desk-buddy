@@ -1,10 +1,11 @@
-// Procedural face renderer. Pure drawing: given a FaceFrame, draw one band
+// Procedural face renderer (motion style inspired by Benji Taylor, see anim.h). Pure drawing: given a FaceFrame, draw one band
 // of the 240x240 screen into a sprite. previews/render_previews.py mirrors
 // this file line for line, so keep them in sync when you change a face.
 #pragma once
 #include <Arduino.h>
 #include <vector>
 #include "display.h"
+#include "anim.h"
 
 enum MouthMode : uint8_t { MOUTH_IDLE, MOUTH_LISTEN, MOUTH_THINK, MOUTH_TALK, MOUTH_SLEEP };
 enum FaceIcon  : uint8_t { ICON_NONE, ICON_WIFI, ICON_ALERT };
@@ -28,6 +29,7 @@ struct FaceFrame {
   const char* toast = nullptr;                           // short status line
   const std::vector<String>* lines = nullptr;            // wrapped reply text
   float scrollY = 0; float textAlpha = 0;
+  Pose pose;              // ball position / scale / squash, eye shapes, head yaw/pitch, typing dots (anim.h)
 };
 
 // Text window used for replies (fits inside the circle)
@@ -37,6 +39,7 @@ struct FaceFrame {
 #define TEXT_LINE_H  21
 
 void faceDraw(LGFX_Sprite& s, int yoff, const FaceFrame& f);
+void faceExtent(const FaceFrame& f, int& top, int& bot);   // rows faceDraw can touch
 const lgfx::IFont* faceTextFont();
 uint32_t colLerp(uint32_t a, uint32_t b, float t);
 uint32_t colScale(uint32_t c, float k);

@@ -79,20 +79,20 @@
  "display_ring": {
   "watertight": true,
   "winding": true,
-  "volume_cm3": 1.5,
+  "volume_cm3": 1.4,
   "size": [
    43.5,
-   45.9,
+   44.1,
    2.5
   ],
   "overhang_mm2": 0.0,
   "overhang_z": null,
-  "faces": 1172
+  "faces": 1124
  },
  "front_bezel": {
   "watertight": true,
   "winding": true,
-  "volume_cm3": 30.4,
+  "volume_cm3": 29.5,
   "size": [
    100.6,
    70.0,
@@ -103,7 +103,7 @@
    0.4,
    1.3
   ],
-  "faces": 2908
+  "faces": 2892
  },
  "stand": {
   "watertight": true,

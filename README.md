@@ -2,22 +2,22 @@
 
 A round-screen desk gadget that talks to [Grok Bot](https://cursor.com). Hold the button and speak. The ESP32 records you, turns the audio into text with Groq Whisper (or any OpenAI-compatible speech-to-text API), and posts it to the selected bot's webhook. The bot's answer comes back through an ntfy topic, and the face for that bot reads it out on the display.
 
-This tree is **firmware update 8**: questions stream live while you hold (up to 30 seconds), and replies stay on screen for 20 seconds (click to dismiss).
+**Current release: v0.9.0.** This tree is feature-complete for the current set: streaming speech-to-text up to 30 seconds, an animated roaming face with a 3D head turn, and housing v2 display-pocket fit. Spoken replies and a final housing fit check are still pending a reprint test; **v1.0** will be tagged after that.
 
-![Desk Buddy faces](previews/deskbuddy-face-preview.png)
+![Desk Buddy faces](previews/deskbuddy-face2-preview.png)
 
 ![Grok Bot](previews/grokbot_face.png) ![Greycore Content](previews/greycore_face.png)
 
 | Bot | Face | Colours |
 |---|---|---|
-| Grok Bot (`grokbot`) | solid `#2B91FF` ball; slanted capsule "eyes" are transparent cutouts that read as black on the black panel. Idle breathe / look / blink; listen pulse and halo; think rim highlight with a ±13° eye swivel; talk is white text on a navy scrim | primary `#2B91FF`, accent `#B3DEFF` (configurable) |
+| Grok Bot (`grokbot`) | solid `#2B91FF` ball with chunky vertical pill eyes; idle 3D head turns, blinks, and a periodic comet roam; listen / talk face the user; think morphs into loading dots | primary `#2B91FF`, accent `#B3DEFF` (configurable) |
 | Greycore Content (`greycore`) | retro-future CRT visor, scanline eyes with flicker, bezel ticks, equalizer mouth | amber `#FFB000`, accent `#FF7A00` |
 
-Each face has these states: **idle** (blinks and glances around), **listening** (eyes widen and a mic-level ring pulses around the bezel), **thinking** (a rim highlight plus eye swivel on the ball, or a scanning bar on the CRT face), **talking** (the face shrinks to the top and the reply scrolls; it stays up for 20 s, or until you click), and **error / no WiFi** (a sleepy face with Zs and an icon). When you switch bots, the eyes close, the geometry and colours change into the new face, and the bot's name appears for a moment.
+Each face has these states: **idle** (blinks and glances around; the blue ball also roams and turns its head), **listening** (the ball springs to face you, eyes widen, and a mic-level ring pulses around the bezel), **thinking** (loading dots on the ball, or a scanning bar on the CRT face), **talking** (the face shrinks to the top and the reply scrolls; it stays up for 20 s, or until you click), and **error / no WiFi** (a sleepy face with Zs and an icon). When you switch bots, the eyes close, the geometry and colours change into the new face, and the bot's name appears for a moment.
 
-Previews are in `previews/`: `deskbuddy-face-preview.png`, `*_face.gif` (idle, then listening, thinking and talking), `*_face.png`, `*_states.png` (all five states side by side) and `switch_morph.gif`.
+Previews are in `previews/`: `deskbuddy-face2-preview.png` / `.gif`, `*_face.gif` (idle, then listening, thinking and talking), `*_face.png`, `*_states.png` (all five states side by side) and `switch_morph.gif`.
 
-A parametric 3D-printable housing (OpenSCAD + STLs) lives in [`housing/`](housing/README.md).
+A parametric 3D-printable housing (OpenSCAD + STLs) lives in [`housing/`](housing/README.md). Housing **v2** widens the display pocket; reprint `front_bezel.stl` and `display_ring.stl` only. See [Version](#version).
 
 ## Controls
 
@@ -104,7 +104,7 @@ Install **esp32 by Espressif Systems** version **2.0.17** from Boards Manager, n
 | `GROKBOT_WEBHOOK_URL`, `GREYCORE_WEBHOOK_URL` | Grok Bot app → the bot → Routines → the desk-buddy **webhook** routine → copy the **webhook URL** |
 | `GROKBOT_SENDER_KEY` | The same panel: copy the **sender key** for Grok Bot |
 | `GREYCORE_SENDER_KEY` | The same steps in the **Greycore Content** bot's own webhook routine |
-| `NTFY_TOPIC` | Pick a long, hard-to-guess topic name. Use the same topic in both bots' reply routines. Anyone who knows the name can read it or post to it, so treat it like a password. |
+| `NTFY_TOPIC` | Pick a long, hard-to-guess topic name (replace the `greycore-desk-CHANGE-ME` placeholder). Use the same topic in both bots' reply routines. Anyone who knows the name can read it or post to it, so treat it like a password. |
 | `STT_URL`, `STT_MODEL`, `STT_API_KEY` | Any OpenAI-compatible `/v1/audio/transcriptions` endpoint. See below. |
 | `PRESET_PROMPT` | The text a double click sends |
 
@@ -128,15 +128,37 @@ If a key or URL is still a `PASTE_...` placeholder, the device shows "Set sender
 - **Networking** runs in its own FreeRTOS task on core 0, so the face keeps animating at about 30 fps while HTTPS calls are in flight.
 - **TLS:** certificates are checked against an embedded Mozilla root CA bundle (`data/cert/x509_crt_bundle.bin`, or `cert_bundle.cpp` in the Arduino sketch). Groq's chain is also pinned to the GTS Root R4/R1 PEMs because Arduino-ESP32 core 2.0.17's bundle check fails on Groq's cross-signed chain. Run `tools/make_cert_bundle.sh` once in a while to refresh the Mozilla bundle.
 - **Recording memory:** audio is not stored as one big buffer. The mic fills a small ring (24 KB without PSRAM, 64 KB with) and the net task uploads it over one TLS connection (HTTP/1.1 chunked multipart POST, WAV header size `0xFFFFFFFF`) while you hold the button, so length is limited by time (`MIC_MAX_SECONDS`, 30 s), not RAM. If the TLS connect takes longer than the ring holds, the oldest audio is dropped (logged as `skipped N lead bytes`).
-- **Display:** LovyanGFX draws each frame into a sprite and pushes it in one go, so nothing flickers. The sprite is full-frame with PSRAM, or 240×80 bands without it.
+- **Display:** LovyanGFX draws each frame into a sprite and pushes it in one go, so nothing flickers. The sprite is full-frame with PSRAM, or 240×80 bands without it. Eyes use anti-aliased `fillSmooth*` calls.
+- **Text:** replies are word-wrapped to a 164 px column that fits inside the circle. They fade in and out at the edges of the window and scroll at 22 px/s. Curly quotes and dashes are turned into plain ASCII, and emoji are dropped because the built-in fonts are ASCII only.
+
+## Face behaviours (v0.9 / update 9)
+
+The Grok Bot ball is driven by `src/anim.h` (pure maths, no heap). Everything that moves is a damped spring (scale, position, squash & stretch, dot spread, eye-shape morphs of ~200 ms), so there are no hard cuts.
+
+- **Rest:** ball at about 56 % of the display width (radius ~67 px), slow vertical bob, blinks (22 % double).
+- **Facing the user:** two chunky vertical pill eyes (~0.22 R wide × 0.44 R tall, centres at x = ±0.24 R, y = −0.08 R), symmetric about the ball centre, slightly above centre (yaw = pitch = 0).
+- **Head turns:** the eye group is projected on the sphere (yaw / pitch, same underdamped springs). Idle: occasional turns to up, down, sides and diagonals, held 0.6–2 s, with a small extra glance on top. Eyes foreshorten and tilt as they near the rim; yaw/pitch and pill length are clamped so the whole eye stays inside the ball outline. On listen, talk, and when a reply arrives the face springs to look straight at the user and stays there. Thinking may look up-ish before the dots. A small, subtle top-left highlight (drawn under the eyes) sells the sphere.
+- **Comet** every ~15–30 s: shrink to a dot, race a figure-eight / wide loop to the outer edge with a short fading blue/cyan/magenta trail, stop abruptly at the centre, pop to the rest size with ~18 % spring overshoot, eyes flash as slits, settle.
+- **Other behaviours** every ~6–12 s: suspicious (slit eyes, squash, glide left/right), surprise stretch-pop, shrink-pop, swirl-in (three dots spiral in and merge with a bounce), angry/focused, derp (`\ /` eyes), happy `^ ^` hops, sad, look around; plus short expression flickers.
+- **Thinking:** ball morphs into three loading dots (centre larger, outer dimmer, pulsing); on reply the outer dots merge and the centre springs up. A small cyan notification dot pops at the top-right and the ball shrinks ~5 % before the text appears.
+- **Listen / talk / error:** the ball springs to full size at the centre; reply text and the 20 s hold are unchanged.
+- **Greycore CRT face:** occasional eye "jolt" and double blinks, otherwise unchanged.
+- Bands of the 240×80 sprite with no face pixels are skipped (comet / dots push 1–2 bands instead of 3), and a `[gfx] ... avg render ms` line is printed every 30 s.
+
+Host-side checks: `tools/render_previews.py face2`, `tools/test_anim.cpp`, `tools/check_anim_parity.py`, `tools/test_face_host.cpp`, `tools/compare_face_host.py`, `tools/bench_face_host.cpp`.
+
+## Credits
+
+Motion style inspired by [Benji Taylor](https://github.com/benjitaylor)'s animation work
+([post](https://x.com/benjitaylor/status/2093784094060736634), [benji.org](https://benji.org)): spring-driven morphs, squash & stretch, loading dots, the "comet" run. No code from him is used (none is public); this is our own implementation in our own colours (blue ball, black cut-out eyes). Credit is in the source headers (`anim.h`, `face.cpp`), not on the screen.
 
 ## Test the reply path (no bot needed)
 
-Replace `PASTE_NTFY_TOPIC_HERE` with the topic you put in `secrets.h`:
+Replace `greycore-desk-CHANGE-ME` with the topic you put in `secrets.h`:
 
 ```bash
-curl -H 'Title: grokbot'  -d 'hello from Grok Bot' ntfy.sh/PASTE_NTFY_TOPIC_HERE
-curl -H 'Title: greycore' -d 'hello from Greycore Content, this one is long enough to scroll around the round screen a little.' ntfy.sh/PASTE_NTFY_TOPIC_HERE
+curl -H 'Title: grokbot'  -d 'hello from Grok Bot' ntfy.sh/greycore-desk-CHANGE-ME
+curl -H 'Title: greycore' -d 'hello from Greycore Content, this one is long enough to scroll around the round screen a little.' ntfy.sh/greycore-desk-CHANGE-ME
 ```
 
 The second command should switch the face to amber and scroll the text. Replies longer than about 4 KB become ntfy attachments, which the device doesn't fetch, so ask bots to keep desk replies short.
@@ -167,7 +189,15 @@ To change Grok Bot's accent colour, add `#define GROKBOT_ACCENT 0xRRGGBB` to `se
 
 Parametric OpenSCAD enclosure in [`housing/`](housing/README.md): a 12° desk-tilt capsule with hex speaker grilles, a docking-port button on top, and a removable back plate for USB access. Eight support-free STLs and preview renders are included.
 
-Measure your modules (especially the speakers, display, ESP32 + wiring, INMP441, MAX98357A, and switch) before printing — the defaults are based on typical parts, not a fitted print. A servo swivel/tilt version is deferred; this first case is fixed.
+**Housing v2** (display fit): after a test fit of the printed pocket to the GC9A01 module, only the display pocket was enlarged.
+
+- `disp_pocket_extra_r` = 1.0 mm (circular pocket radius +1 mm)
+- `disp_tab_extra_side` = 3.0 mm (header-tab pocket +3 mm on each side)
+- `disp_tab_extra_len` = 2.0 mm (tab pocket +2 mm at the bottom)
+
+Reprint `front_bezel.stl` and `display_ring.stl` only. The window, accent groove, and ring outside diameter are unchanged, as are the other six STLs. Details are in [`housing/CHANGES.txt`](housing/CHANGES.txt). A final fit check on the reprint, and spoken-reply audio in the assembled housing, are still pending before v1.0.
+
+Measure your modules (especially the speakers, display, ESP32 + wiring, INMP441, MAX98357A, and switch) before printing — the defaults are based on typical parts plus this one fit pass. A servo swivel/tilt version is deferred; this first case is fixed.
 
 ## Project layout
 
@@ -176,13 +206,14 @@ platformio.ini            board, partitions (huge_app), libraries, CA bundle emb
 include/config.h          pins, timings, bot list (webhook URLs come from secrets.h)
 include/display.h         LovyanGFX GC9A01 panel config
 include/secrets.example.h template -> copy to secrets.h
+src/anim.h                spring / morph / 3D head-turn math (no heap)
 src/main.cpp              WiFi portal, button, state machine, animation
 src/face.cpp/.h           procedural face renderer (mirrored by tools/render_previews.py)
 src/audio.cpp/.h          INMP441 I2S capture into the stream ring
 src/net.cpp/.h            streamed STT upload, webhook POST, ntfy polling (core 0 task)
 src/stream_util.h         chunked multipart WAV helper
 arduino/DeskBuddy/        Arduino IDE 2.x sketch (same firmware)
-housing/                  OpenSCAD source, STLs, and preview PNGs
+housing/                  OpenSCAD source, v2 STLs, and preview PNGs
 previews/                 face GIFs and stills
 tools/render_previews.py  Pillow port of the renderer -> previews/
 tools/make_cert_bundle.sh refresh the root CA bundle
@@ -202,7 +233,7 @@ PlatformIO uses the `espressif32` 6.x platform (Arduino-ESP32 2.x) and the versi
 
 ## Roadmap
 
-- **Spoken replies** via a MAX98357A I2S amplifier and a 4 Ω / 3 W speaker. Planned pins (I2S1, kept off the mic's I2S0 and the display SPI): **BCLK GPIO 14**, **LRC GPIO 13**, **DIN GPIO 32**, **VIN 5 V**, SD/GAIN left unconnected.
+- **Spoken replies** via a MAX98357A I2S amplifier and a 4 Ω / 3 W speaker. Planned pins (I2S1, kept off the mic's I2S0 and the display SPI): **BCLK GPIO 14**, **LRC GPIO 13**, **DIN GPIO 32**, **VIN 5 V**, SD/GAIN left unconnected. Waiting on the housing reprint so audio can be tested in the assembled case.
 - **Servo head tilt / swivel** (SG90 on GPIO 19 and 22, separate 5 V supply) — deferred. The first printable case is fixed; a later revision can add motion.
 
 ## Troubleshooting
@@ -210,7 +241,24 @@ PlatformIO uses the `espressif32` 6.x platform (Arduino-ESP32 2.x) and the versi
 - **Colours look inverted or the screen is blank:** flip `c.invert` in `include/display.h`. If the image is garbled, lower `SPI_FREQ_HZ` to 27 MHz.
 - **The mic ring doesn't move:** check that L/R goes to GND and SD goes to GPIO 33. If speech is too quiet, lower `MIC_GAIN_SHIFT` (12 doubles the volume). If it is clipped, raise it.
 - **"STT error 401":** the STT key is wrong. **"Bot error 401/403":** the sender key is wrong or doesn't belong to that webhook.
-- **"Low memory" on a long question:** update 8 streams audio instead of buffering the whole clip. Make sure you are on this tree (look for `stream_util.h`) and that the Arduino IDE partition scheme is **Huge APP**.
+- **"Low memory" on a long question:** this tree streams audio instead of buffering the whole clip. Make sure `src/stream_util.h` is present and that the Arduino IDE partition scheme is **Huge APP**.
+
+## Version
+
+**v0.9.0** (current pre-release). Feature-complete for the current set. Audio playback and housing v2 fit still need a final test on the reprint before **v1.0**.
+
+### Changelog
+
+#### v0.9.0
+
+- Streaming speech-to-text (from firmware update 8): hold-to-talk uploads live over one TLS connection, up to 30 seconds, using a 24 KB ring buffer (64 KB with PSRAM). Length is limited by time, not RAM.
+- Animated roaming face (firmware update 9): underdamped springs, squash and stretch, eye morphs, comet roam with a trail, loading dots, a cyan notification dot, and a 3D head yaw/pitch projection that faces the user when listening or talking. Chunky vertical pill eyes at rest.
+- Housing v2 display fit: circular pocket radius +1 mm, header-tab pocket +3 mm on each side and +2 mm at the bottom (`disp_pocket_extra_r=1.0`, `disp_tab_extra_side=3.0`, `disp_tab_extra_len=2.0`). Regenerated `front_bezel.stl` and `display_ring.stl`.
+- Benji Taylor motion-style credit in `anim.h` / `face.cpp` headers and in [Credits](#credits), not on the screen.
+
+#### Initial public release (firmware update 8)
+
+- First public tree: streaming STT, two bot faces, Wi-Fi setup portal, parametric housing v1.
 
 ## License
 

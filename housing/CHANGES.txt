@@ -1,0 +1,76 @@
+Desk Buddy housing v2 — display pocket fitment
+==============================================
+
+After test-fitting the printed housing to the GC9A01 module, only the
+display pocket was enlarged. All other dimensions are unchanged.
+
+STLs to reprint
+---------------
+  front_bezel.stl    circular pocket + header-tab pocket
+  display_ring.stl   tab notch widened to match; ring OD, ears, and
+                     spigot are unchanged
+
+Unchanged (do not reprint)
+--------------------------
+  body.stl
+  back_plate.stl
+  deck_tray.stl
+  stand.stl
+  button_plunger.stl
+  button_cap.stl
+
+Parameter changes (housing.scad)
+--------------------------------
+The measured module sizes were left as they were, so the front window,
+accent groove, and retaining-ring outside diameter stay the same:
+
+  disp_pcb_d      38.5 mm  (unchanged)
+  disp_tab_w      17.0 mm  (unchanged)
+  disp_tab_len     5.0 mm  (unchanged)
+  disp_active_d   32.4 mm  (unchanged)
+  fit              0.3 mm  (unchanged)
+
+New v2 extras drive only the pocket cuts:
+
+  disp_pocket_extra_r     0 -> 1.0 mm   circular pocket radius +1 mm
+  disp_tab_extra_side     0 -> 3.0 mm   tab pocket +3 mm on each side
+  disp_tab_extra_len      0 -> 2.0 mm   tab pocket +2 mm at the bottom
+
+(If disp_pcb_d itself had been raised by 2 mm, the ring body would have
+grown to 45.5 mm and no longer fit in the 44 mm bay.)
+
+Resulting pocket geometry
+-------------------------
+  circular pocket diameter    39.1 -> 41.1 mm   (radius 19.55 -> 20.55)
+  tab pocket width            17.6 -> 23.6 mm
+  tab pocket bottom (z)       16.45 -> 14.45 mm  (2 mm further down,
+                                                   away from the circle)
+  tab protrusion below the new circle: 6.0 mm
+
+Wall-thickness check
+--------------------
+No breakthrough of an outer wall, the front window, or a screw boss.
+
+  Closest feature: the three display-ring pilot holes in the bezel
+    (at 23 mm from the display centre, angles 50 / 90 / 130 deg).
+    Pocket-to-pilot wall:  2.40 -> 1.40 mm
+    This is still above the ~1.2 mm floor, but it is the tightest
+    wall in the pocket and is worth a look on the new print.
+
+  Front-window lip got thicker, not thinner (radial 2.95 -> 3.95 mm),
+  because the window diameter was left alone.
+
+  Stock below the tab to the bottom outer edge: 14.45 mm.
+  Front corner screws remain more than 9 mm from the tab and pocket.
+  Ring tab-notch widening does not reach the ring screw ears.
+
+Mesh
+----
+front_bezel and display_ring were re-exported with OpenSCAD 2021.01,
+bed-placed (z=0), and checked with trimesh: watertight, winding
+consistent, single shell, zero degenerate facets.
+
+  front_bezel     100.6 x 70.0 x 5.7 mm,  29.5 cm3
+  display_ring     43.5 x 44.1 x 2.5 mm,   1.4 cm3
+                  (Y bounding box shrank 45.9 -> 44.1 mm because the
+                   wider tab notch trims the bottom of the ring)
